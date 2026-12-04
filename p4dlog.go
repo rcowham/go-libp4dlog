@@ -1820,7 +1820,7 @@ func (fp *P4dFileParser) processTrackRecords(cmd *Command, lines []string) {
 			continue
 		}
 		// At this point entries should be: "---  rpc" or similar. If not then this is an unknown table so ignore
-		if len(line) > 4 && strings.HasPrefix(line, "--- ") && line[5] != ' ' {
+		if len(line) > 5 && strings.HasPrefix(line, "--- ") && line[5] != ' ' {
 			tableName = ""
 			if FlagSet(fp.debug, DebugUnrecognised) {
 				buf := fmt.Sprintf("Unrecognised track table: %d %s\n", cmd.LineNo, line)
