@@ -1455,6 +1455,7 @@ func (cmd *Command) hasNoCompletionRecord() bool {
 		// cmdName == "rmt-Journal" ||
 		cmd.Cmd == "rmt-JournalPos" ||
 		cmd.Cmd == "client-Stats" ||
+		cmd.Cmd == "admin" && (cmd.Args == "resource-monitor" || strings.HasPrefix(cmd.Args, "resource-monitor ")) ||
 		cmd.Cmd == "pull" && cmdPullAutomatic(cmd.Args)
 }
 

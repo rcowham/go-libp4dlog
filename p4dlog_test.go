@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"flag"
+	"fmt"
 	"io"
 	"sort"
 	"strings"
@@ -1992,4 +1993,26 @@ lapse .097s
 	assert.Len(t, command.Tables, 1)
 	assert.Equal(t, "trigger_swarm.changesave", command.Tables[0].TableName)
 	assert.Equal(t, float32(0.097), command.Tables[0].TriggerLapse)
+}
+
+func TestAdminResourceMonitorNoCompletionRecord(t *testing.T) {
+	// admin resource-monitor startup/refusal records have no completion record and must not leak cmdsRunning
+	var b strings.Builder
+	for pid := 1; pid <= maxRunningCount+1000; pid++ {
+		fmt.Fprintf(&b, "Perforce server info:\n\t2026/12/21 12:45:06 pid %d background@startup.1 background [p4d/2026.1/LINUX26X86_64/3141402] 'admin resource-monitor'\n\n", pid)
+		fmt.Fprintf(&b, "Perforce server error:\n\t2026/12/21 12:45:06 pid %d none@1666 background [p4d/2026.1/LINUX26X86_64/3141402] 'admin resource-monitor'\n\tThere is already a 'resource-monitor' background process running.\n\n", pid)
+	}
+	b.WriteString("Perforce server info:\n\t2026/12/21 12:45:07 pid 99999 alice@ws 127.0.0.1 [p4] 'user-info'\n")
+	b.WriteString("Perforce server info:\n\t2026/12/21 12:45:07 pid 99999 completed .010s\n")
+
+	output := parseLogLines(b.String())
+	assert.GreaterOrEqual(t, len(output), 1)
+	foundUserInfo := false
+	for _, line := range output {
+		if strings.Contains(line, `"cmd":"user-info"`) {
+			foundUserInfo = true
+			break
+		}
+	}
+	assert.True(t, foundUserInfo)
 }
