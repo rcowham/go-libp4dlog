@@ -10,6 +10,7 @@ package p4plog
 import (
 	"context"
 	"encoding/json"
+	"math"
 	"regexp"
 	"strconv"
 	"strings"
@@ -237,32 +238,42 @@ func (fp *P4pFileParser) processTrackRecords(cmd *ProxyCommand, lines []string) 
 			}
 		}
 	}
-	fp.outputCmd(cmd)
 }
 
-// Extract values from strings such as "1.1K" or "2.3G"
+// parseBytesString truncates a non-negative decimal byte count with an optional
+// binary unit (e.g. "1.1K" or "2.3G"). Invalid or out-of-range counts yield zero.
 func parseBytesString(value string) int64 {
-	l := value[len(value)-1:]
-	s, _ := strconv.ParseFloat(value[:len(value)-1], 32)
-	var rtnVal int64
-	switch l {
-	case "B":
-		rtnVal = int64(s)
-	case "K":
-		rtnVal = int64(s * 1024)
-	case "M":
-		rtnVal = int64(s * 1024 * 1024)
-	case "G":
-		rtnVal = int64(s * 1024 * 1024 * 1024)
-	case "T":
-		rtnVal = int64(s * 1024 * 1024 * 1024 * 1024)
-	case "P":
-		rtnVal = int64(s * 1024 * 1024 * 1024 * 1024 * 1024)
-	default:
-		f, _ := strconv.ParseFloat(value, 32)
-		rtnVal = int64(f)
+	if value == "" {
+		return 0
 	}
-	return rtnVal
+	unit := uint64(1)
+	if i := strings.IndexByte("BKMGTP", value[len(value)-1]); i >= 0 {
+		unit <<= 10 * i
+		value = value[:len(value)-1]
+	}
+
+	whole, fraction, _ := strings.Cut(value, ".")
+	if whole == "" {
+		whole = "0"
+	}
+	n, err := strconv.ParseUint(whole, 10, 64)
+	if err != nil {
+		return 0
+	}
+
+	// Work right to left to keep only whole bytes at each step. The
+	// intermediate value stays below 10 units, even for long fractions.
+	var extra uint64
+	for i := len(fraction) - 1; i >= 0; i-- {
+		if fraction[i] < '0' || fraction[i] > '9' {
+			return 0
+		}
+		extra = (uint64(fraction[i]-'0')*unit + extra) / 10
+	}
+	if n > (math.MaxInt64-extra)/unit {
+		return 0
+	}
+	return int64(n*unit + extra)
 }
 
 // Output a single command to appropriate channel
@@ -280,15 +291,12 @@ func (fp *P4pFileParser) updateCompletionTime(cmd *ProxyCommand, pid int64, endT
 }
 
 func (fp *P4pFileParser) processInfoBlock(block *Block) {
-
 	var cmd *ProxyCommand
-	ind := 0
-	for _, line := range block.lines {
+	for ind, line := range block.lines {
 		if cmd != nil && strings.HasPrefix(line, trackStart) {
 			fp.processTrackRecords(cmd, block.lines[ind:])
-			return // Block has been processed
+			break
 		}
-		ind++
 
 		// process completed
 		var pid int64
@@ -300,6 +308,9 @@ func (fp *P4pFileParser) processInfoBlock(block *Block) {
 			cmd.Pid = toInt64(m[2])
 			fp.updateCompletionTime(cmd, pid, m[1], m[3])
 		}
+	}
+	if cmd != nil {
+		fp.outputCmd(cmd)
 	}
 }
 

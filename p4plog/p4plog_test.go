@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"flag"
+	"math"
 	"sort"
 	"strings"
 	"testing"
@@ -145,7 +146,7 @@ Perforce proxy info:
 	output := parseLogLines(testInput)
 	assert.Equal(t, 1, len(output))
 	// assert.Equal(t, "", output)
-	assert.JSONEq(t, cleanJSON(`{"completedLapse":0.921, "endTime":"2025/05/14 00:08:26", "lineNo":2, "pid":1867385, "proxyTotalsCache":203, "proxyTotalsCacheBytes":2.66338304e+08, "proxyTotalsSvr":1403, "proxyTotalsSvrBytes":2.6843546e+07}`),
+	assert.JSONEq(t, cleanJSON(`{"completedLapse":0.921, "endTime":"2025/05/14 00:08:26", "lineNo":2, "pid":1867385, "proxyTotalsCache":203, "proxyTotalsCacheBytes":2.66338304e+08, "proxyTotalsSvr":1403, "proxyTotalsSvrBytes":26843545}`),
 		cleanJSON(output[0]))
 }
 
@@ -163,6 +164,57 @@ Perforce proxy info:
 	// assert.Equal(t, "", output)
 	assert.JSONEq(t, cleanJSON(`{"completedLapse":0.921, "endTime":"2025/05/14 00:08:26", "lineNo":2, "pid":1867385, "proxyTotalsCache":11, "proxyTotalsCacheBytes":2560, "proxyTotalsSvr":10, "proxyTotalsSvrBytes":100}`),
 		cleanJSON(output[0]))
+}
+
+func TestLogParseCompletionWithoutTrack(t *testing.T) {
+	const completed = `Perforce proxy info:
+	2026/01/02 03:04:05 pid 101 completed .125s`
+	const want = `{"completedLapse":0.125,"endTime":"2026/01/02 03:04:05","lineNo":1,"pid":101}`
+
+	for _, tc := range []struct {
+		name   string
+		suffix string
+	}{
+		{"end of file", ""},
+		{"blank line", "\n\n"},
+		{"next block without a completion", "\nPerforce proxy info:\n--- lapse .999s"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			output := parseLogLines(completed + tc.suffix)
+			if assert.Len(t, output, 1) {
+				assert.JSONEq(t, want, cleanJSON(output[0]))
+			}
+		})
+	}
+}
+
+func TestParseBytesString(t *testing.T) {
+	for _, tc := range []struct {
+		input string
+		want  int64
+	}{
+		{"16777217", 16777217},
+		{"16777217.9", 16777217},
+		{"16777217B", 16777217},
+		{"2.5K", 2560},
+		{"25.6M", 256 * (1 << 20) / 10},
+		{"1.5G", 3 * (1 << 30) / 2},
+		{"1.234T", 1234 * (1 << 40) / 1000},
+		{"1.234P", 1234 * (1 << 50) / 1000},
+		{"0.133P", 133 * (1 << 50) / 1000},
+		{".5000K", 512},
+		{"0.0000000000000001P", 0},
+		{"9007199254740993B", 9007199254740993},
+		{"9223372036854775807", math.MaxInt64},
+		{"8191.9999999999999999P", math.MaxInt64},
+		{"8192P", 0},
+		{"9223372036854775808", 0},
+		{"18446744073709551616B", 0},
+		{"1.2.3K", 0},
+		{"", 0},
+	} {
+		assert.Equal(t, tc.want, parseBytesString(tc.input), tc.input)
+	}
 }
 
 // func TestLogErrors(t *testing.T) {
